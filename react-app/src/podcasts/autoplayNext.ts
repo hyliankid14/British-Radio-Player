@@ -1,6 +1,6 @@
 import { normalizeEpisodeId } from "../downloads/downloadLimits.ts";
 import type { Episode } from "../api/podcasts.ts";
-import { parseEpisodeDateEpoch } from "./episodeDates.ts";
+import { byEpisodePubDate, byEpisodePubDateOldest, parseEpisodeDateEpoch } from "./episodeDates.ts";
 
 /** @internal Re-exported so existing callers keep one canonical implementation. */
 export { parseEpisodeDateEpoch as parseEpisodePubDateEpoch };
@@ -43,63 +43,27 @@ export function findNextEpisodeToPlay(
     return false;
   };
 
-  if (order === "oldest_first") {
-    // Sort oldest first (ascending epoch; undated last)
-    const sorted = [...episodes].sort((a, b) => {
-      const aEpoch = parseEpisodeDateEpoch(a.pubDate);
-      const bEpoch = parseEpisodeDateEpoch(b.pubDate);
-      if (!aEpoch && !bEpoch) return 0;
-      if (!aEpoch) return 1;
-      if (!bEpoch) return -1;
-      return aEpoch - bEpoch;
-    });
+  const sorted = [...episodes].sort(
+    order === "oldest_first" ? byEpisodePubDateOldest : byEpisodePubDate
+  );
 
-    const currentIndex = sorted.findIndex(isCurrent);
-    if (currentIndex !== -1) {
-      const nextAfter = sorted
-        .slice(currentIndex + 1)
-        .find((ep) => !checkPlayed(ep) && !isCurrent(ep));
-      if (nextAfter) return nextAfter;
-    }
-
-    // If not found by index, find unplayed episodes published after currentEpisode
-    if (currentEpoch > 0) {
-      const nextByDate = sorted.find((ep) => {
-        if (isCurrent(ep) || checkPlayed(ep)) return false;
-        const epoch = parseEpisodeDateEpoch(ep.pubDate);
-        return epoch > currentEpoch;
-      });
-      if (nextByDate) return nextByDate;
-    }
-
-    // Fallback: first unplayed episode in oldest-first order
-    return sorted.find((ep) => !isCurrent(ep) && !checkPlayed(ep));
-  } else {
-    // Newest first (descending epoch; undated last)
-    const sorted = [...episodes].sort((a, b) => {
-      const aEpoch = parseEpisodeDateEpoch(a.pubDate);
-      const bEpoch = parseEpisodeDateEpoch(b.pubDate);
-      return bEpoch - aEpoch;
-    });
-
-    const currentIndex = sorted.findIndex(isCurrent);
-    if (currentIndex !== -1) {
-      const nextAfter = sorted
-        .slice(currentIndex + 1)
-        .find((ep) => !checkPlayed(ep) && !isCurrent(ep));
-      if (nextAfter) return nextAfter;
-    }
-
-    // If not found by index, find unplayed episodes published before currentEpisode
-    if (currentEpoch > 0) {
-      const nextByDate = sorted.find((ep) => {
-        if (isCurrent(ep) || checkPlayed(ep)) return false;
-        const epoch = parseEpisodeDateEpoch(ep.pubDate);
-        return epoch < currentEpoch;
-      });
-      if (nextByDate) return nextByDate;
-    }
-
-    return sorted.find((ep) => !isCurrent(ep) && !checkPlayed(ep));
+  const currentIndex = sorted.findIndex(isCurrent);
+  if (currentIndex !== -1) {
+    return sorted
+      .slice(currentIndex + 1)
+      .find((ep) => !checkPlayed(ep) && !isCurrent(ep));
   }
+
+  // If not found by index, find the next unplayed episode by publication date.
+  if (currentEpoch > 0) {
+    return sorted.find((ep) => {
+      if (isCurrent(ep) || checkPlayed(ep)) return false;
+      const epoch = parseEpisodeDateEpoch(ep.pubDate);
+      if (!epoch) return false;
+      return order === "oldest_first" ? epoch > currentEpoch : epoch < currentEpoch;
+    });
+  }
+
+  // Fallback only when currentEpisode could not be matched by ID, title, or pubDate.
+  return sorted.find((ep) => !isCurrent(ep) && !checkPlayed(ep));
 }

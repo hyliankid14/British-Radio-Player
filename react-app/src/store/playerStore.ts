@@ -1173,9 +1173,10 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       }
       if (!episodes || episodes.length === 0) return;
 
-      const order = isOldestFirst ? "oldest_first" : "newest_first";
+      // Always advance chronologically (oldest to newest) so finishing an episode in a
+      // series plays the next episode rather than stepping backwards to an older one.
       const isPlayed = (epId: string) => Preferences.isEpisodePlayed(epId);
-      const next = findNextEpisodeToPlay(episodes, currentEpisode, order, isPlayed);
+      const next = findNextEpisodeToPlay(episodes, currentEpisode, "oldest_first", isPlayed);
       if (next) {
         await get().playEpisode(podcast, next);
       }

@@ -131,7 +131,16 @@
       "./plugins/withAndroidReleaseChannels",
       "./plugins/withAndroidDebugVersion",
       "expo-background-task",
-      "expo-sharing"
+      "expo-sharing",
+      [
+        "@react-native-tvos/config-tv",
+        {
+          "isTV": false,
+          "androidTVRequired": false,
+          "androidTVBanner": "./assets/android-tv-banner.png",
+          "removeFlipperOnAndroid": true
+        }
+      ]
     ]
   }
 }

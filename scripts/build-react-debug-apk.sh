@@ -41,7 +41,7 @@ mkdir -p "$DOWNLOADS_DIR"
 echo "Generating the Android project..."
 (
   cd "$APP_DIR"
-  node "$APP_DIR/node_modules/.bin/expo" prebuild --platform android --no-install
+  node "$APP_DIR/node_modules/.bin/expo" prebuild --platform android --no-install --clean
 )
 
 echo "Building the self-contained debug APK..."

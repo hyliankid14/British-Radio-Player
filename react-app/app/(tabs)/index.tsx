@@ -9,7 +9,8 @@ import {
   Alert,
   Linking,
   StyleSheet,
-  ActivityIndicator
+  ActivityIndicator,
+  Platform
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { FontAwesome5, MaterialIcons } from "@expo/vector-icons";
@@ -26,10 +27,16 @@ import { useNow } from "../../src/hooks/useNow";
 import { resolveRecentSong } from "../../src/api/showInfo";
 import { drainAutoMutations } from "../../src/auto/autoSync";
 import { ScreenHeader, HeaderIconButton } from "../../src/components/ScreenHeader";
+import { TvMainScreen } from "../../src/tv/TvMainScreen";
 
 type SubCategoryTab = "National" | "Regions" | "Local" | "Songs";
 
 export default function AllStationsScreen() {
+  if (Platform.isTV) return <TvMainScreen />;
+  return <PhoneAllStationsScreen />;
+}
+
+function PhoneAllStationsScreen() {
   const router = useRouter();
   const theme = useAppTheme();
   const insets = useSafeAreaInsets();

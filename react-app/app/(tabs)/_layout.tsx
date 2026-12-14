@@ -22,7 +22,8 @@ export default function TabLayout() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { isOnline } = useNetworkStatus();
-  const navHeight = 80 + insets.bottom;
+  const isTV = Platform.isTV;
+  const navHeight = (isTV ? 108 : 80) + insets.bottom;
   const startupApplied = React.useRef(false);
 
   // Allow device orientation to follow system settings.
@@ -56,25 +57,29 @@ export default function TabLayout() {
     return () => clearTimeout(timer);
   }, [router]);
 
+  // For TV, we don't want the tab bar since we'll use the main screen's tab bar
+  const tabBarVisible = !isTV;
+
   return (
     <View style={[styles.container, { backgroundColor: theme.surface }]}>
       <Tabs
         screenOptions={{
           headerShown: false,
           tabBarLabelPosition: "below-icon",
-          tabBarItemStyle: styles.tabBarItem,
+          tabBarItemStyle: [styles.tabBarItem, isTV && styles.tvTabBarItem],
           tabBarStyle: [
             styles.tabBar,
             {
               backgroundColor: theme.surfaceContainer,
               borderTopColor: theme.divider,
               height: navHeight,
-              paddingBottom: 8 + insets.bottom
+              paddingBottom: 8 + insets.bottom,
+              display: tabBarVisible ? 'flex' : 'none'
             }
           ],
           tabBarActiveTintColor: theme.onSurface,
           tabBarInactiveTintColor: theme.navInactiveIcon,
-          tabBarLabelStyle: styles.tabLabel
+          tabBarLabelStyle: [styles.tabLabel, isTV && styles.tvTabLabel]
         }}
       >
         <Tabs.Screen
@@ -90,7 +95,7 @@ export default function TabLayout() {
               >
                 <MaterialIcons
                   name={focused ? "star" : "star-border"}
-                  size={24}
+                  size={isTV ? 30 : 24}
                   color={focused ? theme.navIndicatorIcon : theme.navInactiveIcon}
                 />
               </View>
@@ -110,7 +115,7 @@ export default function TabLayout() {
               >
                 <MaterialIcons
                   name="list"
-                  size={24}
+                  size={isTV ? 30 : 24}
                   color={focused ? theme.navIndicatorIcon : theme.navInactiveIcon}
                 />
               </View>
@@ -140,7 +145,7 @@ export default function TabLayout() {
               >
                 <MaterialIcons
                   name="calendar-view-week"
-                  size={24}
+                  size={isTV ? 30 : 24}
                   color={focused ? theme.navIndicatorIcon : theme.navInactiveIcon}
                 />
               </View>
@@ -170,7 +175,7 @@ export default function TabLayout() {
               >
                 <MaterialIcons
                   name="podcasts"
-                  size={24}
+                  size={isTV ? 30 : 24}
                   color={focused ? theme.navIndicatorIcon : theme.navInactiveIcon}
                 />
               </View>
@@ -200,7 +205,7 @@ export default function TabLayout() {
               >
                 <MaterialIcons
                   name="settings"
-                  size={24}
+                  size={isTV ? 30 : 24}
                   color={focused ? theme.navIndicatorIcon : theme.navInactiveIcon}
                 />
               </View>
@@ -251,9 +256,16 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center"
   },
+  tvTabBarItem: {
+    paddingTop: 8
+  },
   tabLabel: {
     fontSize: 12,
     fontWeight: "600",
     marginTop: 4
+  },
+  tvTabLabel: {
+    fontSize: 16,
+    marginTop: 7
   }
 });

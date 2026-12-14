@@ -86,7 +86,7 @@ fi
 echo "Building React Native Android debug app..."
 (
   cd "$APP_DIR"
-  npx expo prebuild --platform android --no-install
+  npx expo prebuild --platform android --no-install --clean
   bash "$ROOT_DIR/scripts/ensure-android-sdk.sh"
   (
     cd android

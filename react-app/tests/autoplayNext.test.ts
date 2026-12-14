@@ -187,3 +187,63 @@ test("findNextEpisodeToPlay supports newest_first order advancing to next unplay
   assert.ok(next);
   assert.equal(next.id, "ep2");
 });
+
+test("findNextEpisodeToPlay does not wrap back to an earlier unplayed episode when the latest episode finishes", () => {
+  const episodes: Episode[] = [
+    {
+      id: "ep1",
+      title: "Episode 1",
+      pubDate: "2026-01-01T10:00:00Z",
+      audioUrl: "https://example.com/ep1.mp3"
+    },
+    {
+      id: "ep2",
+      title: "Episode 2",
+      pubDate: "2026-01-02T10:00:00Z",
+      audioUrl: "https://example.com/ep2.mp3"
+    },
+    {
+      id: "ep3",
+      title: "Episode 3",
+      pubDate: "2026-01-03T10:00:00Z",
+      audioUrl: "https://example.com/ep3.mp3"
+    }
+  ];
+
+  // ep1 is still unplayed, ep3 (latest) just finished
+  const current = episodes[2];
+  const isPlayed = (id: string) => id === "ep3";
+
+  const next = findNextEpisodeToPlay(episodes, current, "oldest_first", isPlayed);
+  assert.equal(next, undefined);
+});
+
+test("findNextEpisodeToPlay does not wrap back when current episode is matched only by pubDate at the end", () => {
+  const episodes: Episode[] = [
+    {
+      id: "remote_ep1",
+      title: "Episode 1",
+      pubDate: "2026-01-01T10:00:00Z",
+      audioUrl: "https://example.com/ep1.mp3"
+    },
+    {
+      id: "remote_ep2",
+      title: "Episode 2",
+      pubDate: "2026-01-05T10:00:00Z",
+      audioUrl: "https://example.com/ep2.mp3"
+    }
+  ];
+
+  // currentEpisode is the latest by pubDate, and remote_ep1 is unplayed
+  const current: Episode = {
+    id: "local_custom_id",
+    title: "Local Episode 2",
+    pubDate: "2026-01-05T10:00:00Z",
+    audioUrl: "https://example.com/local.mp3"
+  };
+
+  const isPlayed = (id: string) => id === "local_custom_id" || id === "remote_ep2";
+
+  const next = findNextEpisodeToPlay(episodes, current, "oldest_first", isPlayed);
+  assert.equal(next, undefined);
+});

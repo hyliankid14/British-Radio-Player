@@ -212,6 +212,7 @@ object AutoShowInfo {
 
     // Download artwork bitmap if new artwork URL is present
     if (songArtworkUrl.isNotEmpty() && songArtworkUrl != existing?.songArtworkUrl) {
+      artworkBitmapCache.remove(serviceId)
       try {
         val bitmap = downloadBitmap(songArtworkUrl)
         if (bitmap != null) {

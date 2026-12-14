@@ -117,7 +117,7 @@ class AndroidAutoMediaService : MediaBrowserServiceCompat() {
           if (kind == Kind.STATION) {
             if (!isPauseBufferingEnabled() || player.playbackState == Player.STATE_IDLE) {
               Log.d(TAG, "Resuming station after transient focus loss from live edge")
-              startCandidate()
+              startCandidate(skipRmsDelay = true)
             } else {
               player.play()
             }
@@ -210,7 +210,7 @@ class AndroidAutoMediaService : MediaBrowserServiceCompat() {
       resumeLastSession()
     } else if (kind == Kind.STATION && (!isPauseBufferingEnabled() || player.playbackState == Player.STATE_IDLE)) {
       Log.d(TAG, "Resuming live station at live edge (pauseBuffering=${isPauseBufferingEnabled()})")
-      startCandidate()
+      startCandidate(skipRmsDelay = true)
     } else {
       if (requestAudioFocus()) {
         player.play()
@@ -481,7 +481,7 @@ class AndroidAutoMediaService : MediaBrowserServiceCompat() {
               geoBlocked = true
             )
             candidateIndex = 0
-            if (startCandidate()) return
+            if (startCandidate(skipRmsDelay = true)) return
           }
         }
         emitMutation("playbackError", JSONObject().put("message", error.message ?: "Playback error"))
@@ -695,7 +695,7 @@ class AndroidAutoMediaService : MediaBrowserServiceCompat() {
   }
 
   /** Prepares the candidate at [candidateIndex]. Returns true when preparation was started. */
-  private fun startCandidate(): Boolean {
+  private fun startCandidate(skipRmsDelay: Boolean = false): Boolean {
     if (!requestAudioFocus()) {
       Log.w(TAG, "Audio focus not granted")
       return false
@@ -721,7 +721,7 @@ class AndroidAutoMediaService : MediaBrowserServiceCompat() {
 
     startForegroundWithNotification()
     updateSessionMetadata()
-    if (kind == Kind.STATION) refreshStationShowTitleIfNeeded()
+    if (kind == Kind.STATION) refreshStationShowTitleIfNeeded(skipDelay = skipRmsDelay)
     startProgressTicker()
     updatePlaybackState()
 
@@ -856,7 +856,7 @@ class AndroidAutoMediaService : MediaBrowserServiceCompat() {
     return true
   }
 
-  /** The next unplayed episode after the current one, in the current context order. */
+  /** The next unplayed episode after the current one, in playlist order or chronologically for a series. */
   private fun nextEpisodeInContext(): JSONObject? {
     val current = episodeJson ?: return null
     val currentId = current.optString("id")
@@ -864,7 +864,13 @@ class AndroidAutoMediaService : MediaBrowserServiceCompat() {
     val pool: List<JSONObject> = if (!playlistId.isNullOrEmpty()) {
       AutoState.playlistEntries(this, playlistId)
     } else {
-      AutoState.episodes(this, current.optString("podcastId"))
+      // Advance chronologically (oldest to newest) so finishing an episode in a
+      // series plays the next episode rather than stepping backwards to an older one.
+      AutoState.episodes(this, current.optString("podcastId")).sortedWith(
+        compareBy<JSONObject> {
+          if (it.optLong("pubDateEpochMs", 0L) > 0L) 0 else 1
+        }.thenBy { it.optLong("pubDateEpochMs", 0L) }
+      )
     }
     val index = pool.indexOfFirst { it.optString("id") == currentId }
     if (index < 0) return null
@@ -888,16 +894,19 @@ class AndroidAutoMediaService : MediaBrowserServiceCompat() {
    * Fetches the current-show title in the background when it is missing/stale, then refreshes
    * the now-playing metadata so Android Auto shows the programme name instead of a static label.
    */
-  private fun refreshStationShowTitleIfNeeded() {
+  private fun refreshStationShowTitleIfNeeded(skipDelay: Boolean = false) {
     if (kind != Kind.STATION) return
     val station = stationJson ?: return
     val serviceId = station.optString("serviceId")
     if (serviceId.isEmpty()) return
+    if (skipDelay) {
+      AutoShowInfo.resetDelay(serviceId)
+    }
     if (!showRefreshInFlight.add(serviceId)) return
     Thread {
       try {
         val before = AutoShowInfo.cachedShowInfo(serviceId)
-        val info = AutoShowInfo.refreshShowInfo(serviceId)
+        val info = AutoShowInfo.refreshShowInfo(serviceId, skipDelay = skipDelay)
         val changed = before.track != info.track || before.artist != info.artist || before.songArtworkUrl != info.songArtworkUrl || before.showTitle != info.showTitle || before.showSubtitle != info.showSubtitle
         if (changed && kind == Kind.STATION && stationJson?.optString("serviceId") == serviceId) {
           handler.post {

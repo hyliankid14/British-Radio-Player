@@ -1190,10 +1190,19 @@ final class CarPlayManager: NSObject {
     private func nextEpisodeInContext() -> CarPlayEpisode? {
         guard let current = currentEpisode else { return nil }
         let playlistId = currentPlaylistId
-        let pool =
-            playlistId != nil
-            ? CarPlayState.shared.playlistEntries(playlistId: playlistId!)
-            : CarPlayState.shared.episodes(podcastId: current.podcastId)
+        let pool: [CarPlayEpisode]
+        if let playlistId {
+            pool = CarPlayState.shared.playlistEntries(playlistId: playlistId)
+        } else {
+            // Advance chronologically (oldest to newest) so finishing an episode in a
+            // series plays the next episode rather than stepping backwards to an older one.
+            pool = CarPlayState.shared.episodes(podcastId: current.podcastId).sorted { a, b in
+                let aHasDate = a.pubDateEpochMs > 0
+                let bHasDate = b.pubDateEpochMs > 0
+                if aHasDate != bHasDate { return aHasDate }
+                return a.pubDateEpochMs < b.pubDateEpochMs
+            }
+        }
         guard let index = pool.firstIndex(where: { $0.id == current.id }) else { return nil }
         return pool[pool.index(after: index)...].first {
             !CarPlayState.shared.isPlayed(episodeId: $0.id)

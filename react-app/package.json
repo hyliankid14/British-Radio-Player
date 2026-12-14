@@ -20,7 +20,7 @@
     "expo-store-review": "~57.0.3",
     "expo-task-manager": "~57.0.19",
     "react": "19.2.3",
-    "react-native": "0.86.3",
+    "react-native": "npm:react-native-tvos@^0.86.3-0",
     "react-native-mmkv": "^4.3.2",
     "react-native-nitro-modules": "^0.37.1",
     "react-native-safe-area-context": "~5.7.0",
@@ -29,6 +29,7 @@
     "zustand": "^5.0.15"
   },
   "devDependencies": {
+    "@react-native-tvos/config-tv": "^0.1.7",
     "@types/react": "~19.2.2",
     "typescript": "~6.0.3"
   },
@@ -36,7 +37,9 @@
     "start": "expo start",
     "android": "expo run:android",
     "postinstall": "node scripts/apply-node-patches.js",
-    "prebuild": "expo prebuild --platform android --no-install",
+    "prebuild": "expo prebuild --platform android --no-install --clean",
+    "prebuild:android:tv": "EXPO_TV=1 expo prebuild --platform android --no-install --clean",
+    "android:tv": "npm run prebuild:android:tv && EXPO_TV=1 expo run:android",
     "build:android:debug": "../scripts/build-react-debug-apk.sh",
     "build:android:release": "../scripts/github-release.sh",
     "build:android:aab": "../scripts/build-release-aab.sh",
