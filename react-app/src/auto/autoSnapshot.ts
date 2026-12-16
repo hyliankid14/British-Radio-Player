@@ -25,6 +25,7 @@ export interface AutoEpisode {
   podcastTitle: string;
   podcastImageUrl: string;
   localFilePath?: string;
+  playedAtMs?: number;
 }
 
 interface AutoStation {
@@ -167,7 +168,8 @@ function historyToAutoEpisode(
     podcastId: entry.podcastId,
     podcastTitle: entry.podcastTitle,
     podcastImageUrl: entry.imageUrl,
-    localFilePath: downloadedPathFor(entry.id, downloads)
+    localFilePath: downloadedPathFor(entry.id, downloads),
+    playedAtMs: entry.playedAtMs
   };
 }
 

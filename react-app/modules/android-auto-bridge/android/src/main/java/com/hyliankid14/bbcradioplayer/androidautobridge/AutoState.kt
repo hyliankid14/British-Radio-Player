@@ -62,11 +62,7 @@ object AutoState {
       val oldHistory = oldOverlay.optJSONArray("history")
       editor.remove(KEY_OVERLAY)
       if (oldHistory != null && oldHistory.length() > 0) {
-        if (newSnap.has("pauseBuffering")) {
-          val pb = newSnap.optBoolean("pauseBuffering", true)
-          editor.putBoolean("setting_pref_pause_buffering", pb)
-          editor.putBoolean("setting_pauseBuffering", pb)
-        }
+        val generatedAtMs = newSnap.optLong("generatedAtMs", 0L)
         val newSnapHistory = newSnap.optJSONArray("history")
         val snapIds = mutableSetOf<String>()
         if (newSnapHistory != null) {
@@ -74,24 +70,40 @@ object AutoState {
             newSnapHistory.optJSONObject(i)?.optString("id")?.let { if (it.isNotEmpty()) snapIds.add(it) }
           }
         }
-        val preserved = JSONArray()
+        val newerNative = mutableListOf<JSONObject>()
         for (i in 0 until oldHistory.length()) {
           val ep = oldHistory.optJSONObject(i) ?: continue
           val epId = ep.optString("id")
-          if (epId.isNotEmpty() && !snapIds.contains(epId)) {
-            preserved.put(ep)
+          val playedAtMs = ep.optLong("playedAtMs", 0L)
+          // Only preserve native history entries played after this snapshot was built;
+          // older absences are intentional deletions or evictions on the phone.
+          if (epId.isNotEmpty() && !snapIds.contains(epId) && generatedAtMs > 0L && playedAtMs > generatedAtMs) {
+            newerNative.add(ep)
           }
         }
-        if (preserved.length() > 0) {
-          val preservedOverlay = JSONObject().put("history", preserved)
-          editor.putString(KEY_OVERLAY, preservedOverlay.toString())
+        if (newerNative.isNotEmpty()) {
+          val merged = mutableListOf<JSONObject>()
+          val seenIds = mutableSetOf<String>()
+          for (ep in newerNative) {
+            val epId = ep.optString("id")
+            if (seenIds.add(epId)) merged.add(ep)
+          }
+          if (newSnapHistory != null) {
+            for (i in 0 until newSnapHistory.length()) {
+              val ep = newSnapHistory.optJSONObject(i) ?: continue
+              val epId = ep.optString("id")
+              if (epId.isNotEmpty() && seenIds.add(epId)) merged.add(ep)
+            }
+          }
+          merged.sortByDescending { it.optLong("playedAtMs", 0L) }
+          newSnap.put("history", JSONArray(merged.take(20)))
+          editor.putString(KEY_SNAPSHOT, newSnap.toString())
         }
-      } else {
-        if (newSnap.has("pauseBuffering")) {
-          val pb = newSnap.optBoolean("pauseBuffering", true)
-          editor.putBoolean("setting_pref_pause_buffering", pb)
-          editor.putBoolean("setting_pauseBuffering", pb)
-        }
+      }
+      if (newSnap.has("pauseBuffering")) {
+        val pb = newSnap.optBoolean("pauseBuffering", true)
+        editor.putBoolean("setting_pref_pause_buffering", pb)
+        editor.putBoolean("setting_pauseBuffering", pb)
       }
       editor.commit()
       snapshotCache = null
@@ -147,10 +159,25 @@ object AutoState {
       val existing = prefs(context).getString(KEY_MUTATIONS, null)
       val array = if (existing.isNullOrBlank()) JSONArray()
       else try { JSONArray(existing) } catch (_: Exception) { JSONArray() }
-      array.put(record)
-      val trimmed = if (array.length() > MAX_MUTATIONS) {
-        JSONArray().also { out -> for (i in array.length() - MAX_MUTATIONS until array.length()) out.put(array.get(i)) }
-      } else array
+      // Coalesce high-frequency progress and lastPlayed updates so they cannot
+      // evict listening history or played-status mutations from the bounded queue.
+      val filtered = JSONArray()
+      val coalesceEpisodeId = if (type == "episodeProgress") payload.optString("episodeId", "") else ""
+      for (i in 0 until array.length()) {
+        val item = array.optJSONObject(i) ?: continue
+        val itemType = item.optString("type")
+        if (type == "episodeProgress" && itemType == "episodeProgress") {
+          val itemEpId = item.optJSONObject("payload")?.optString("episodeId", "") ?: ""
+          if (itemEpId == coalesceEpisodeId && coalesceEpisodeId.isNotEmpty()) continue
+        } else if (type == "lastPlayed" && itemType == "lastPlayed") {
+          continue
+        }
+        filtered.put(item)
+      }
+      filtered.put(record)
+      val trimmed = if (filtered.length() > MAX_MUTATIONS) {
+        JSONArray().also { out -> for (i in filtered.length() - MAX_MUTATIONS until filtered.length()) out.put(filtered.get(i)) }
+      } else filtered
       prefs(context).edit().putString(KEY_MUTATIONS, trimmed.toString()).commit()
     }
   }

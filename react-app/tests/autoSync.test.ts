@@ -517,3 +517,26 @@ test("podcast subscription list deduplication eliminates duplicates by both ID a
   assert.equal(deduped[1].id, "p02nq0gn");
   assert.equal(deduped[1].title, "The Archers");
 });
+
+test("AutoState.kt clears stale history overlay on snapshot and coalesces progress mutations", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { resolve, dirname } = await import("node:path");
+  const { fileURLToPath } = await import("node:url");
+  const here = dirname(fileURLToPath(import.meta.url));
+  const autoStateKt = readFileSync(
+    resolve(here, "../modules/android-auto-bridge/android/src/main/java/com/hyliankid14/bbcradioplayer/androidautobridge/AutoState.kt"),
+    "utf8"
+  );
+  const autoSnapshotTs = readFileSync(resolve(here, "../src/auto/autoSnapshot.ts"), "utf8");
+
+  // Snapshot history entries carry playedAtMs so native saveSnapshot can tell whether an
+  // un-synced overlay entry was played after the snapshot was generated.
+  assert.match(autoSnapshotTs, /playedAtMs:\s*entry\.playedAtMs/);
+
+  // saveSnapshot must not write a partial overlay["history"] that hides snapshot["history"].
+  assert.doesNotMatch(autoStateKt, /JSONObject\(\)\.put\("history",\s*preserved\)/);
+  assert.match(autoStateKt, /playedAtMs\s*>\s*generatedAtMs/);
+
+  // High-frequency episodeProgress mutations must be coalesced so they don't evict history mutations.
+  assert.match(autoStateKt, /type\s*==\s*"episodeProgress"\s*&&\s*itemType\s*==\s*"episodeProgress"/);
+});
