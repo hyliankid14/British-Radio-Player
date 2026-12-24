@@ -18,7 +18,9 @@ import com.hyliankid14.bbcradioplayer.wear.playback.WearPlaybackController
 import com.hyliankid14.bbcradioplayer.wear.storage.EpisodeSyncStore
 import com.hyliankid14.bbcradioplayer.wear.storage.FavouritesStore
 import com.hyliankid14.bbcradioplayer.wear.storage.SubscriptionStore
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
@@ -83,7 +85,7 @@ class WearViewModel(application: Application) : AndroidViewModel(application) {
     private var stationNavigationIds by mutableStateOf<List<String>>(emptyList())
     private var stationNavigationIndex by mutableStateOf(-1)
     private var refreshingUpdatedHints = false
-    private var refreshingPodcasts = false
+    private var refreshPodcastsJob: Job? = null
     private val stationShowsInFlight = mutableSetOf<String>()
     private val stationLiveFetchedAtMap = mutableMapOf<String, Long>()
 
@@ -141,20 +143,25 @@ class WearViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun syncWithPhone() {
+        WatchAppStateSync.requestPhoneState(getApplication())
+    }
+
     fun refreshPodcasts() {
-        if (refreshingPodcasts) return
-        viewModelScope.launch {
-            refreshingPodcasts = true
-            loadingPodcasts = podcasts.isEmpty()
+        refreshPodcastsJob?.cancel()
+        val targetIds = subscribedPodcastIds
+        refreshPodcastsJob = viewModelScope.launch {
+            loadingPodcasts = podcasts.isEmpty() && targetIds.isNotEmpty()
             errorMessage = null
             podcasts = try {
-                podcastRepository.fetchPodcastsForSubscriptions(subscribedPodcastIds)
+                podcastRepository.fetchPodcastsForSubscriptions(targetIds)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 errorMessage = e.message ?: "Podcast loading failed"
                 emptyList()
             } finally {
                 loadingPodcasts = false
-                refreshingPodcasts = false
             }
             refreshPodcastUpdatedHints()
             Log.d(TAG, "refreshPodcasts loaded=${podcasts.size} loading=$loadingPodcasts error=${errorMessage != null}")

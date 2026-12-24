@@ -35,6 +35,12 @@ import {
   recordEpisodeCompleted,
   requestReviewIfEligible
 } from "../reviews/reviewManager.ts";
+import {
+  SleepTimerMode,
+  getSleepTimerRemainingMs,
+  isSleepTimerExpired,
+  calculateSleepFadeVolume
+} from "../audio/sleepTimer";
 
 interface PlayerState {
   currentStation: Station | null;
@@ -50,7 +56,14 @@ interface PlayerState {
   positionSeconds: number;
   durationSeconds: number;
   playbackError: string | null;
+  sleepTimerEndAtMs: number | null;
+  sleepTimerMode: SleepTimerMode | null;
   init: () => Promise<void>;
+  setSleepTimer: (minutes: number) => void;
+  setSleepTimerEndOfShow: (endTimeMs: number) => void;
+  setSleepTimerEndOfEpisode: () => void;
+  extendSleepTimer: (minutes: number) => void;
+  cancelSleepTimer: () => void;
   syncWithTrackPlayer: () => Promise<boolean>;
   playStation: (station: Station) => Promise<void>;
   playEpisode: (podcast: Podcast, episode: Episode, playlistId?: string | null) => Promise<void>;
@@ -182,6 +195,15 @@ let stationPlaybackSessionId = 0;
 let currentStationQuality: AudioQuality | null = null;
 let endingEpisodeId: string | null = null;
 let lastTrackMetadata: { title: string; artist?: string; album?: string; artwork?: any } | null = null;
+let sleepTimerExpiring = false;
+let lastSleepFadeVolume = 1;
+
+function restoreSleepTimerVolume(): void {
+  if (lastSleepFadeVolume !== 1) {
+    lastSleepFadeVolume = 1;
+    void TrackPlayer.setVolume(1).catch(() => {});
+  }
+}
 
 async function updateTrack0Metadata(metadata: {
   title: string;
@@ -317,6 +339,58 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   positionSeconds: 0,
   durationSeconds: 0,
   playbackError: null,
+  sleepTimerEndAtMs: null,
+  sleepTimerMode: null,
+
+  setSleepTimer: (minutes: number) => {
+    const safeMinutes = Math.max(1, Math.round(minutes));
+    sleepTimerExpiring = false;
+    restoreSleepTimerVolume();
+    set({
+      sleepTimerMode: "duration",
+      sleepTimerEndAtMs: Date.now() + safeMinutes * 60_000
+    });
+  },
+
+  setSleepTimerEndOfShow: (endTimeMs: number) => {
+    if (!Number.isFinite(endTimeMs) || endTimeMs <= Date.now()) return;
+    sleepTimerExpiring = false;
+    restoreSleepTimerVolume();
+    set({
+      sleepTimerMode: "end_of_show",
+      sleepTimerEndAtMs: endTimeMs
+    });
+  },
+
+  setSleepTimerEndOfEpisode: () => {
+    sleepTimerExpiring = false;
+    restoreSleepTimerVolume();
+    set({
+      sleepTimerMode: "end_of_episode",
+      sleepTimerEndAtMs: null
+    });
+  },
+
+  extendSleepTimer: (minutes: number) => {
+    const { sleepTimerMode, sleepTimerEndAtMs } = get();
+    if (sleepTimerMode !== "duration" && sleepTimerMode !== "end_of_show") return;
+    const baseMs = sleepTimerEndAtMs && sleepTimerEndAtMs > Date.now() ? sleepTimerEndAtMs : Date.now();
+    sleepTimerExpiring = false;
+    restoreSleepTimerVolume();
+    set({
+      sleepTimerMode: "duration",
+      sleepTimerEndAtMs: baseMs + Math.round(minutes) * 60_000
+    });
+  },
+
+  cancelSleepTimer: () => {
+    sleepTimerExpiring = false;
+    restoreSleepTimerVolume();
+    set({
+      sleepTimerMode: null,
+      sleepTimerEndAtMs: null
+    });
+  },
 
   syncWithTrackPlayer: async (): Promise<boolean> => {
     try {
@@ -469,9 +543,16 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     stationCandidates = candidates;
     stationCandidateIndex = 0;
 
+    const shouldClearContentTimer =
+      get().sleepTimerMode === "end_of_episode" || get().sleepTimerMode === "end_of_show";
+    if (shouldClearContentTimer) {
+      restoreSleepTimerVolume();
+    }
+
     set({
       currentStation: station,
       currentShow: null,
+      ...(shouldClearContentTimer ? { sleepTimerMode: null, sleepTimerEndAtMs: null } : {}),
       isBuffering: true,
       currentPodcast: null,
       currentEpisode: null,
@@ -636,8 +717,17 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     const resolvedPlaylistId = playlistId !== undefined ? playlistId : null;
     Preferences.setLastPlaylistId(resolvedPlaylistId);
 
+    const prevMode = get().sleepTimerMode;
+    const shouldClearContentTimer =
+      prevMode === "end_of_show" ||
+      (prevMode === "end_of_episode" && get().currentEpisode?.id !== episode?.id);
+    if (shouldClearContentTimer) {
+      restoreSleepTimerVolume();
+    }
+
     set({
       currentStation: null,
+      ...(shouldClearContentTimer ? { sleepTimerMode: null, sleepTimerEndAtMs: null } : {}),
       currentShow: null,
       currentPodcast:
         podcast ||
@@ -827,6 +917,8 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       ScrobbleManager.onPlaybackStopped();
       notifyCarPlayPhonePlaybackStopped();
       lastTrackMetadata = null;
+      sleepTimerExpiring = false;
+      restoreSleepTimerVolume();
       await TrackPlayer.reset();
       set({
         currentStation: null,
@@ -837,11 +929,15 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
         isBuffering: false,
         playbackError: null,
         positionSeconds: 0,
-        durationSeconds: 0
+        durationSeconds: 0,
+        sleepTimerMode: null,
+        sleepTimerEndAtMs: null
       });
     } catch (e) {
       console.warn("Stop error:", e);
       ScrobbleManager.onPlaybackStopped();
+      sleepTimerExpiring = false;
+      restoreSleepTimerVolume();
       set({
         currentStation: null,
         currentShow: null,
@@ -851,13 +947,19 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
         isBuffering: false,
         playbackError: null,
         positionSeconds: 0,
-        durationSeconds: 0
+        durationSeconds: 0,
+        sleepTimerMode: null,
+        sleepTimerEndAtMs: null
       });
     }
   },
 
   resume: async () => {
-    const { currentStation, currentPodcast, currentEpisode } = get();
+    const { currentStation, currentPodcast, currentEpisode, sleepTimerMode, sleepTimerEndAtMs } = get();
+    if (isSleepTimerExpired(sleepTimerMode, sleepTimerEndAtMs)) {
+      restoreSleepTimerVolume();
+      set({ sleepTimerMode: null, sleepTimerEndAtMs: null });
+    }
     if (currentEpisode) {
       try {
         await TrackPlayer.play();
@@ -956,6 +1058,31 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       positionSeconds,
       durationSeconds: effectiveDuration > 0 ? effectiveDuration : get().durationSeconds
     });
+
+    const { sleepTimerMode, sleepTimerEndAtMs } = get();
+    if ((sleepTimerMode === "duration" || sleepTimerMode === "end_of_show") && sleepTimerEndAtMs !== null) {
+      const now = Date.now();
+      if (isSleepTimerExpired(sleepTimerMode, sleepTimerEndAtMs, now)) {
+        if (!sleepTimerExpiring) {
+          sleepTimerExpiring = true;
+          set({ sleepTimerMode: null, sleepTimerEndAtMs: null });
+          void get()
+            .pause()
+            .finally(() => {
+              restoreSleepTimerVolume();
+              sleepTimerExpiring = false;
+            });
+        }
+      } else if (!sleepTimerExpiring) {
+        const fadeEnabled = Preferences.getSetting("pref_sleep_timer_fade", true);
+        const remainingMs = getSleepTimerRemainingMs(sleepTimerEndAtMs, now);
+        const targetVolume = calculateSleepFadeVolume(remainingMs, fadeEnabled);
+        if (Math.abs(targetVolume - lastSleepFadeVolume) >= 0.02 || (targetVolume === 1 && lastSleepFadeVolume !== 1)) {
+          lastSleepFadeVolume = targetVolume;
+          void TrackPlayer.setVolume(targetVolume).catch(() => {});
+        }
+      }
+    }
 
     if (!currentEpisode) {
       // While a live station plays, TrackPlayer's native service emits PlaybackProgressUpdated
@@ -1063,6 +1190,15 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       recordEpisodeCompleted();
       setTimeout(() => void requestReviewIfEligible("episode_ended"), 1500);
       set({ positionSeconds: 0, isPlaying: false, isBuffering: false });
+
+      if (get().sleepTimerMode === "end_of_episode") {
+        set({ sleepTimerMode: null, sleepTimerEndAtMs: null });
+        restoreSleepTimerVolume();
+        deleteDownloadWhenPlayed(currentEpisode.id);
+        pruneDownloads();
+        endingEpisodeId = null;
+        return;
+      }
 
       // When playing within a playlist, advance strictly from first to last in playlist order.
       if (currentPlaylistId) {

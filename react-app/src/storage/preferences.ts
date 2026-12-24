@@ -345,6 +345,7 @@ const KEYS = {
   ,FAILED_AUTO_DOWNLOADS: "pref_failed_auto_downloads"
   ,REVIEW_PROMPT_STATE: "pref_review_prompt_state"
   ,LAST_TRACKED_ANALYTICS_EPISODE_ID: "pref_last_tracked_analytics_episode_id"
+  ,SLEEP_TIMER_FADE: "pref_sleep_timer_fade"
 };
 
 /** Callbacks fired whenever an episode is marked as played. See `onEpisodePlayed`. */

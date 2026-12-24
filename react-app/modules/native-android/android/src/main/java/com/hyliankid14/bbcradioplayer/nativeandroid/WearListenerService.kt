@@ -31,6 +31,7 @@ class WearListenerService : WearableListenerService() {
 
   override fun onMessageReceived(messageEvent: MessageEvent) {
     if (messageEvent.path == WearSync.PATH_REQUEST_STATE) {
+      WearSync.respondWithCachedState(this, messageEvent.sourceNodeId)
       try {
         WearSyncRelay.onStateReceived?.invoke("""{"request":true}""")
       } catch (_: Exception) {

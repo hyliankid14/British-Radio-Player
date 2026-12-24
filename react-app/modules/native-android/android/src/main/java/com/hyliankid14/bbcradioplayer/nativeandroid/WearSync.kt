@@ -32,6 +32,8 @@ object WearSync {
   private const val KEY_LASTFM_DIRECT_ENABLED = "lastfm_direct_enabled"
   private const val KEY_LASTFM_BROADCAST_ENABLED = "lastfm_broadcast_enabled"
   private const val KEY_LASTFM_SCROBBLE_PODCASTS = "lastfm_scrobble_podcasts"
+  private const val PREFS_NAME = "wear_sync_cache"
+  private const val PREF_LAST_PAYLOAD = "last_payload_json"
 
   /**
    * Pushes the given state (built by the JS layer) to the watch. [payloadJson] contains the
@@ -44,6 +46,45 @@ object WearSync {
       return
     }
 
+    cachePayload(context, payloadJson)
+    putStateDataItem(context, payload)
+    sendStatePayloadToConnectedNodes(context, payload)
+  }
+
+  /**
+   * Responds to a watch state request using the last cached payload from JS, so the watch
+   * receives favourites and subscriptions even when the phone app UI is closed or backgrounded.
+   */
+  fun respondWithCachedState(context: Context, targetNodeId: String): Boolean {
+    val cachedJson = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+      .getString(PREF_LAST_PAYLOAD, null)
+      ?: return false
+    val payload = try {
+      JSONObject(cachedJson)
+    } catch (_: Exception) {
+      return false
+    }
+
+    putStateDataItem(context, payload)
+    val bytes = buildDirectPayloadBytes(payload)
+    try {
+      Wearable.getMessageClient(context).sendMessage(targetNodeId, PATH_STATE_PAYLOAD, bytes)
+    } catch (_: Exception) {
+    }
+    return true
+  }
+
+  private fun cachePayload(context: Context, payloadJson: String) {
+    try {
+      context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        .edit()
+        .putString(PREF_LAST_PAYLOAD, payloadJson)
+        .apply()
+    } catch (_: Exception) {
+    }
+  }
+
+  private fun putStateDataItem(context: Context, payload: JSONObject) {
     val request = PutDataMapRequest.create(PATH_APP_STATE).apply {
       dataMap.putStringArrayList(KEY_FAVOURITE_IDS, payload.stringList(KEY_FAVOURITE_IDS))
       dataMap.putStringArrayList(KEY_FAVOURITE_ORDER, payload.stringList(KEY_FAVOURITE_ORDER))
@@ -67,6 +108,29 @@ object WearSync {
       Wearable.getDataClient(context).putDataItem(request)
     } catch (_: Exception) {
     }
+  }
+
+  private fun sendStatePayloadToConnectedNodes(context: Context, payload: JSONObject) {
+    val bytes = buildDirectPayloadBytes(payload)
+    try {
+      Wearable.getNodeClient(context).connectedNodes
+        .addOnSuccessListener { nodes ->
+          val messageClient = Wearable.getMessageClient(context)
+          nodes.forEach { node ->
+            messageClient.sendMessage(node.id, PATH_STATE_PAYLOAD, bytes)
+          }
+        }
+    } catch (_: Exception) {
+    }
+  }
+
+  private fun buildDirectPayloadBytes(payload: JSONObject): ByteArray {
+    val copy = JSONObject(payload.toString()).apply {
+      put(KEY_HAS_SUBSCRIPTION_SNAPSHOT, true)
+      put(KEY_HAS_EPISODE_SNAPSHOT, true)
+      put(KEY_UPDATED_AT, System.currentTimeMillis())
+    }
+    return copy.toString().toByteArray(Charsets.UTF_8)
   }
 
   /** Converts a received watch data item into a JSON string for the JS layer to merge. */

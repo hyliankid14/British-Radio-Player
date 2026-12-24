@@ -8,6 +8,8 @@ import { StationLogo } from "./StationLogo";
 import { useAppTheme } from "../theme/colors";
 import { Preferences } from "../storage/preferences";
 import { useResponsiveLayout } from "../theme/responsive";
+import { useNow } from "../hooks/useNow";
+import { formatSleepTimerRemaining, getSleepTimerRemainingMs } from "../audio/sleepTimer";
 
 export function MiniPlayer() {
   const router = useRouter();
@@ -35,6 +37,17 @@ export function MiniPlayer() {
   const seekBy = usePlayerStore((s) => s.seekBy);
   const favorites = usePlayerStore((s) => s.favorites);
   const toggleFavorite = usePlayerStore((s) => s.toggleFavorite);
+  const sleepTimerMode = usePlayerStore((s) => s.sleepTimerMode);
+  const sleepTimerEndAtMs = usePlayerStore((s) => s.sleepTimerEndAtMs);
+
+  const isTimedSleep = sleepTimerMode === "duration" || sleepTimerMode === "end_of_show";
+  const sleepNowMs = useNow(1000, isTimedSleep);
+  const sleepRemainingMs = isTimedSleep ? getSleepTimerRemainingMs(sleepTimerEndAtMs, sleepNowMs) : 0;
+  const sleepTimerActive = sleepTimerMode === "end_of_episode" || (isTimedSleep && sleepRemainingMs > 0);
+  const sleepTimerLabel =
+    sleepTimerMode === "end_of_episode"
+      ? "End of ep"
+      : formatSleepTimerRemaining(sleepRemainingMs);
 
   const isPodcast = !currentStation && (!!currentEpisode || !!currentPodcast);
   const isFav = currentStation ? favorites.includes(currentStation.id) : false;
@@ -100,12 +113,22 @@ export function MiniPlayer() {
       onPress={openNowPlaying}
       style={isTablet ? styles.textContainerTablet : styles.textContainerPhone}
     >
-      <Text
-        style={[styles.stationTitle, { color: theme.onSurface }]}
-        numberOfLines={1}
-      >
-        {title}
-      </Text>
+      <View style={styles.titleRow}>
+        <Text
+          style={[styles.stationTitle, styles.titleText, { color: theme.onSurface }]}
+          numberOfLines={1}
+        >
+          {title}
+        </Text>
+        {sleepTimerActive ? (
+          <View style={[styles.sleepBadge, { backgroundColor: theme.surfaceVariant }]}>
+            <MaterialIcons name="bedtime" size={12} color={theme.primary} />
+            <Text style={[styles.sleepBadgeText, { color: theme.onSurfaceVariant }]}>
+              {sleepTimerLabel}
+            </Text>
+          </View>
+        ) : null}
+      </View>
       <Text
         style={[styles.showSubtitle, { color: theme.onSurfaceVariant }]}
         numberOfLines={1}
@@ -322,6 +345,27 @@ const styles = StyleSheet.create({
     lineHeight: 20,
     fontWeight: "bold",
     letterSpacing: 0.15
+  },
+  titleRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6
+  },
+  titleText: {
+    flexShrink: 1
+  },
+  sleepBadge: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 3,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 10
+  },
+  sleepBadgeText: {
+    fontSize: 11,
+    fontWeight: "600",
+    fontVariant: ["tabular-nums"]
   },
   showSubtitle: {
     fontSize: 13,

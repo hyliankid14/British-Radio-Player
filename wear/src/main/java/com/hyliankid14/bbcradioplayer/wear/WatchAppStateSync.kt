@@ -36,6 +36,7 @@ object WatchAppStateSync {
 
     fun requestPhoneState(context: Context) {
         Log.d(TAG, "Requesting phone state")
+        fetchRemoteStateFromDataLayer(context)
         Wearable.getNodeClient(context).connectedNodes
             .addOnSuccessListener { nodes ->
                 Log.d(TAG, "Connected nodes for request: ${nodes.size}")
@@ -53,6 +54,45 @@ object WatchAppStateSync {
             }
             .addOnFailureListener { error ->
                 Log.w(TAG, "Failed to query connected phone nodes", error)
+            }
+    }
+
+    /**
+     * Reads any existing phone state DataItem already stored in the Wear Data Layer.
+     * This ensures favourites and subscriptions sync even if the DataItem was pushed
+     * before the watch app opened or while the phone app is no longer running.
+     */
+    fun fetchRemoteStateFromDataLayer(context: Context) {
+        Wearable.getNodeClient(context).localNode
+            .addOnSuccessListener { localNode ->
+                Wearable.getDataClient(context).dataItems
+                    .addOnSuccessListener { dataItems ->
+                        try {
+                            val remoteItem = dataItems
+                                .filter { it.uri.path == PATH_APP_STATE && it.uri.host != localNode.id }
+                                .maxByOrNull { DataMapItem.fromDataItem(it).dataMap.getLong(KEY_UPDATED_AT, 0L) }
+                            if (remoteItem != null) {
+                                Log.d(TAG, "Found existing remote state DataItem from node=${remoteItem.uri.host}")
+                                applyStateFromDataItem(
+                                    context = context,
+                                    favouritesStore = FavouritesStore(context),
+                                    subscriptionStore = SubscriptionStore(context),
+                                    episodeSyncStore = EpisodeSyncStore(context),
+                                    item = DataMapItem.fromDataItem(remoteItem)
+                                )
+                            }
+                        } catch (error: Exception) {
+                            Log.w(TAG, "Failed reading existing DataItems", error)
+                        } finally {
+                            dataItems.release()
+                        }
+                    }
+                    .addOnFailureListener { error ->
+                        Log.w(TAG, "Failed querying DataItems", error)
+                    }
+            }
+            .addOnFailureListener { error ->
+                Log.w(TAG, "Failed querying local node", error)
             }
     }
 
@@ -111,8 +151,9 @@ object WatchAppStateSync {
         episodeSyncStore: EpisodeSyncStore,
         item: DataMapItem
     ) {
-        val favouriteIds = item.dataMap.getStringArrayList(KEY_FAVOURITE_IDS)?.toSet() ?: emptySet()
+        val rawFavouriteIds = item.dataMap.getStringArrayList(KEY_FAVOURITE_IDS)?.toSet() ?: emptySet()
         val favouriteOrder = item.dataMap.getStringArrayList(KEY_FAVOURITE_ORDER)?.filter { it.isNotBlank() } ?: emptyList()
+        val favouriteIds = if (rawFavouriteIds.isEmpty() && favouriteOrder.isNotEmpty()) favouriteOrder.toSet() else rawFavouriteIds
 
         favouritesStore.replaceAll(favouriteIds, favouriteOrder)
         Log.d(TAG, "Applied state from DataItem favourites=${favouriteIds.size} order=${favouriteOrder.size}")
@@ -180,8 +221,9 @@ object WatchAppStateSync {
             }
         }
 
-        favouritesStore.replaceAll(favouriteIds, favouriteOrder)
-        Log.d(TAG, "Applied state from payload favourites=${favouriteIds.size} order=${favouriteOrder.size}")
+        val effectiveFavouriteIds = if (favouriteIds.isEmpty() && favouriteOrder.isNotEmpty()) favouriteOrder.toSet() else favouriteIds
+        favouritesStore.replaceAll(effectiveFavouriteIds, favouriteOrder)
+        Log.d(TAG, "Applied state from payload favourites=${effectiveFavouriteIds.size} order=${favouriteOrder.size}")
 
         if (json.optBoolean(KEY_HAS_SUBSCRIPTION_SNAPSHOT, true)) {
             val subscribedIds = mutableSetOf<String>()

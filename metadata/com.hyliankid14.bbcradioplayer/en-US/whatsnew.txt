@@ -1,2 +1,3 @@
-• Playback & In-Car Stability: Improvements to audio session handling and playback reliability.
-• Maintenance & Bug Fixes: Minor under-the-hood updates to keep Android, Android Auto, and Wear OS running smoothly.
+• Sleep Timer: Set a sleep timer from Now Playing with presets, custom durations, End of Episode, or End of Show, plus gentle 10-second audio fade-out.
+• Android TV & Auto: Added Android TV support and fixed listening history consistency between Android Auto and phone.
+• Wear OS & Podcasts: Improved Wear OS watch sync reliability and fixed podcast series autoplay ordering.

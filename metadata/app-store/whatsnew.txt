@@ -1,2 +1,3 @@
-• CarPlay Audio Reliability: Fixed an issue where resuming playback in CarPlay could fail to reactivate the audio session.
-• Audio Session Routing: Configured CarPlay playback with the long-form audio policy for more reliable in-car routing and interruption handling.
+• Sleep Timer: Set a sleep timer from Now Playing with preset durations, custom minutes, End of Episode, or End of Show, plus gentle 10-second audio fade-out and MiniPlayer countdown.
+• Podcast Autoplay: Fixed podcast series autoplay ordering so episodes advance in the expected sequence.
+• Playback & UI Polish: Improved Now Playing button contrast and overall playback reliability.

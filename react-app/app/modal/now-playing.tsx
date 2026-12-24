@@ -32,6 +32,9 @@ import { NativeAndroid, ArtworkPalette } from "../../src/native/nativeAndroid";
 import { OfflineBanner, VpnBanner, PlaybackErrorBanner } from "../../src/components/NetworkBanners";
 import { fitNowPlayingArtworkSize, useResponsiveLayout } from "../../src/theme/responsive";
 import { shareEpisode } from "../../src/utils/share";
+import { SleepTimerModal } from "../../src/components/SleepTimerModal";
+import { useNow } from "../../src/hooks/useNow";
+import { formatSleepTimerRemaining, getSleepTimerRemainingMs } from "../../src/audio/sleepTimer";
 
 interface DerivedColours {
   subtle: string;
@@ -78,7 +81,7 @@ function deriveColours(dominantHex: string, isDarkMode: boolean): DerivedColours
     ? rgbToHex(r * 0.7, g * 0.7, b * 0.7)
     : rgbToHex((r + 255) / 2, (g + 255) / 2, (b + 255) / 2);
   const playPause = isLight
-    ? rgbToHex(r * 0.8, g * 0.8, b * 0.8)
+    ? rgbToHex(r * 0.6, g * 0.6, b * 0.6)
     : rgbToHex(r * 0.5 + 127.5, g * 0.5 + 127.5, b * 0.5 + 127.5);
   const icon = isLight ? rgbToHex(r, g, b) : "#FFFFFF";
 
@@ -173,6 +176,17 @@ export default function NowPlayingModal() {
   const resume = usePlayerStore((s) => s.resume);
   const playEpisode = usePlayerStore((s) => s.playEpisode);
   const playStation = usePlayerStore((s) => s.playStation);
+  const sleepTimerMode = usePlayerStore((s) => s.sleepTimerMode);
+  const sleepTimerEndAtMs = usePlayerStore((s) => s.sleepTimerEndAtMs);
+
+  const isTimedSleep = sleepTimerMode === "duration" || sleepTimerMode === "end_of_show";
+  const sleepNowMs = useNow(1000, isTimedSleep);
+  const sleepRemainingMs = isTimedSleep ? getSleepTimerRemainingMs(sleepTimerEndAtMs, sleepNowMs) : 0;
+  const sleepTimerActive = sleepTimerMode === "end_of_episode" || (isTimedSleep && sleepRemainingMs > 0);
+  const sleepTimerBadgeLabel =
+    sleepTimerMode === "end_of_episode"
+      ? "End of ep"
+      : formatSleepTimerRemaining(sleepRemainingMs);
 
   const previewPodcast = React.useMemo<Podcast | null>(() => {
     try {
@@ -199,6 +213,7 @@ export default function NowPlayingModal() {
   const [imageError, setImageError] = React.useState(false);
   const [palette, setPalette] = React.useState<DerivedColours | null>(null);
   const [menuVisible, setMenuVisible] = React.useState(false);
+  const [sleepTimerVisible, setSleepTimerVisible] = React.useState(false);
   const [descriptionVisible, setDescriptionVisible] = React.useState(false);
   const [playlistVisible, setPlaylistVisible] = React.useState(false);
   const [matchedPodcast, setMatchedPodcast] = React.useState<Podcast | null>(null);
@@ -619,14 +634,39 @@ export default function NowPlayingModal() {
           color: screenTextColor
         }}
         rightActions={
-          isPodcast ? (
-            <HeaderIconButton
-              icon="more-vert"
-              accessibilityLabel="More options"
-              color={screenTextColor}
-              onPress={() => setMenuVisible(true)}
-            />
-          ) : null
+          <View style={styles.headerActionsRow}>
+            <TouchableOpacity
+              style={[
+                styles.sleepTimerHeaderButton,
+                sleepTimerActive ? { backgroundColor: outlineColour } : null
+              ]}
+              onPress={() => setSleepTimerVisible(true)}
+              accessibilityLabel={
+                sleepTimerActive ? `Sleep timer: ${sleepTimerBadgeLabel}` : "Sleep timer"
+              }
+              accessibilityRole="button"
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            >
+              <MaterialIcons
+                name="bedtime"
+                size={20}
+                color={sleepTimerActive ? buttonIconColor : screenTextColor}
+              />
+              {sleepTimerActive ? (
+                <Text style={[styles.sleepTimerBadgeText, { color: buttonIconColor }]}>
+                  {sleepTimerBadgeLabel}
+                </Text>
+              ) : null}
+            </TouchableOpacity>
+            {isPodcast ? (
+              <HeaderIconButton
+                icon="more-vert"
+                accessibilityLabel="More options"
+                color={screenTextColor}
+                onPress={() => setMenuVisible(true)}
+              />
+            ) : null}
+          </View>
         }
       />
 
@@ -1025,6 +1065,11 @@ export default function NowPlayingModal() {
           </View>
         </TouchableOpacity>
       </Modal>
+
+      <SleepTimerModal
+        visible={sleepTimerVisible}
+        onClose={() => setSleepTimerVisible(false)}
+      />
     </View>
   );
 }
@@ -1038,6 +1083,26 @@ const styles = StyleSheet.create({
     height: 44,
     alignItems: "center",
     justifyContent: "center"
+  },
+  headerActionsRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4
+  },
+  sleepTimerHeaderButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    minWidth: 40,
+    height: 36,
+    paddingHorizontal: 8,
+    borderRadius: 18,
+    justifyContent: "center"
+  },
+  sleepTimerBadgeText: {
+    fontSize: 12,
+    fontWeight: "700",
+    fontVariant: ["tabular-nums"]
   },
   scrollContent: {
     alignItems: "center",
